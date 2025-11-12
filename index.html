@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Editor GTFS (Modo Avanzado)</title>
+    <!-- CSS de Leaflet (sin 'integrity' para evitar errores) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        /* Estilos básicos */
+        html, body { 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; 
+            height: 100vh; 
+            margin: 0; 
+            overflow: hidden;
+        }
+        
+        #app-container {
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+        }
+
+        #controls { 
+            padding: 10px; 
+            background: #f0f0f0; 
+            border-bottom: 1px solid #ccc; 
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            flex-shrink: 0; /* No se encoge */
+        }
+        
+        #main-content {
+            display: flex;
+            flex-grow: 1; /* Ocupa el resto del espacio */
+            height: 100%; 
+            overflow: hidden; /* Evita desbordes */
+        }
+
+        /* --- ESTA ES LA BARRA LATERAL QUE FALTABA --- */
+        #sidebar {
+            width: 350px;
+            min-width: 300px; /* Ancho mínimo */
+            background: #f9f9f9;
+            border-right: 1px solid #ccc;
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            height: 100%; /* Ocupa todo el alto de main-content */
+        }
+        
+        #sidebar-header {
+            padding: 10px;
+            font-weight: bold;
+            border-bottom: 1px solid #eee;
+            flex-shrink: 0;
+        }
+        
+        /* --- ESTE ES EL DIV QUE renderer.js NECESITA --- */
+        #route-list {
+            padding: 10px;
+            flex-grow: 1;
+            overflow-y: auto; /* Scroll si el contenido es mucho */
+        }
+        /* --- FIN SECCIÓN BARRA LATERAL --- */
+
+        #map { 
+            flex-grow: 1; /* El mapa toma todo el espacio restante */
+            background: #ddd;
+            height: 100%; /* Ocupa todo el alto de main-content */
+        }
+        
+        #status-bar { 
+            padding: 8px 12px; 
+            background: #333; 
+            color: white; 
+            font-size: 14px;
+            flex-shrink: 0; /* No se encoge */
+        }
+        
+        /* Estilos de botones */
+        button { padding: 8px 12px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #fff; cursor: pointer; }
+        button:hover { background: #e9e9e9; }
+        button.active { background: #0078d4; color: white; border-color: #0078d4; }
+        .leaflet-popup-content button { width: 100%; padding: 8px; background: #d9534f; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        .leaflet-popup-content button:hover { background: #c9302c; }
+
+        /* Estilos para la lista de rutas */
+        #route-list ul, #route-list ol {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+        #route-list li.route-item {
+            padding: 10px;
+            border-bottom: 1px solid #eee;
+            cursor: pointer;
+        }
+        #route-list li.route-item:hover {
+            background: #f0f0f0;
+        }
+        #route-list li.route-item small {
+            color: #555;
+            display: block;
+        }
+        .trip-list {
+            padding-left: 15px;
+            border-left: 3px solid #0078d4;
+            margin: 5px 0 0 5px;
+        }
+        .trip-item {
+            padding: 8px;
+            background: #fff;
+            border: 1px solid #ddd;
+            margin-top: 5px;
+            cursor: pointer;
+        }
+        .trip-item:hover { background: #fdfdfd; }
+        .sequence-list {
+            padding-left: 15px;
+            margin-top: 5px;
+            border-left: 2px dashed #aaa;
+        }
+        .sequence-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 4px 0;
+        }
+        .sequence-item span {
+            max-width: 240px;
+            word-wrap: break-word;
+        }
+        .btn-remove-from-seq { /* Botón [X] */
+            background: #f0f0f0;
+            border: 1px solid #ccc;
+            color: #900;
+            width: 24px; height: 24px;
+            padding: 0;
+            font-weight: bold;
+            border-radius: 4px;
+        }
+        .add-stop-placeholder button { /* Botón [+] */
+            width: 100%;
+            background: #e6f7ff;
+            border: 1px dashed #0078d4;
+            color: #0078d4;
+            font-size: 12px;
+            padding: 5px;
+            margin: 2px 0;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="app-container">
+        <!-- Controles Superiores -->
+        <div id="controls">
+            <button id="btnOpenDir">Abrir Carpeta GTFS</button>
+            <button id="btnToggleAddStop">Añadir Paradero (Modo)</button>
+            <span>|</span>
+            <button id="btnReload" title="Recargar datos del disco">Recargar Datos</button>
+        </div>
+
+        <!-- Contenido Principal (Sidebar + Mapa) -->
+        <div id="main-content">
+            <!-- La nueva barra lateral -->
+            <div id="sidebar">
+                <div id="sidebar-header">Editor de Rutas y Secuencias</div>
+                <div id="route-list">
+                    <p>Abra una carpeta para ver las rutas.</p>
+                </div>
+            </div>
+            
+            <!-- El contenedor del mapa -->
+            <div id="map"></div>
+        </div>
+        
+        <!-- Barra de Estado Inferior -->
+        <div id="status-bar" id="status">Seleccione una carpeta para comenzar...</div>
+    </div>
+
+    <!-- JS de Leaflet (sin 'integrity') -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+            
+    <!-- Nuestro JS -->
+    <script src="./renderer.js"></script>
+</body>
+</html>
